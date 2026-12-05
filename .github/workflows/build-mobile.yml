@@ -1,0 +1,87 @@
+name: build-mobile
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+
+      - name: Scaffold platform folders
+        run: |
+          flutter create --platforms=android,ios --org com.example --project-name shiftcal build_app
+          rm -rf build_app/lib
+          cp -r app/lib build_app/lib
+          cp app/pubspec.yaml build_app/pubspec.yaml
+          cd build_app
+          sed -i 's/android:label="shiftcal"/android:label="倒班表"/' android/app/src/main/AndroidManifest.xml
+          flutter pub get
+
+      - name: Build APK
+        run: cd build_app && flutter build apk --release
+
+      - name: Rename APK
+        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk 倒班表.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiftcal-apk
+          path: 倒班表.apk
+          retention-days: 30
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+
+      - name: Scaffold platform folders
+        run: |
+          flutter create --platforms=android,ios --org com.example --project-name shiftcal build_app
+          rm -rf build_app/lib
+          cp -r app/lib build_app/lib
+          cp app/pubspec.yaml build_app/pubspec.yaml
+          cd build_app
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 倒班表" ios/Runner/Info.plist || true
+          flutter pub get
+
+      - name: Build iOS (no codesign)
+        run: cd build_app && flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          cd build_app
+          APP=build/ios/iphoneos/Runner.app
+          echo "APP=$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r ../倒班表-unsigned.ipa Payload
+          ls -lh ../倒班表-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiftcal-ipa
+          path: 倒班表-unsigned.ipa
+          retention-days: 30
